@@ -300,16 +300,14 @@ function PAO() {
                 ? `Heavy road traffic along ${heavyTrafficRoad.road}. `
                 : 'No severe road slowdowns reported. ') +
               `${operatingVehicles.length} vehicle unit(s) reporting live on this corridor.`
-          ),
-          h(CommNote)
+          )
         ),
-        h(EtaCard, { rid: selectedRouteId }),
         h(
           'div',
           { className: 'c' },
           h('h3', null, 'Recent Ground Observations'),
           state.obs.length
-            ? state.obs.slice(0, 5).map((obs) =>
+            ? state.obs.slice(0, 3).map((obs) =>
                 h(
                   'div',
                   {
