@@ -37,16 +37,30 @@ const COMP = VIEW_COMPONENTS; // Backward-compatible alias
 /**
  * Modern Simulation Scenario Cockpit (collapsible drawer)
  */
-function DemoControls({ onClose, onToggleFullView } = {}) {
+function DemoControls({ onClose, onToggleFullView, onNotify } = {}) {
   const state = useStoreState();
   const hasDeviceFrames = state.phone === true;
+  const [lastFeedback, setLastFeedback] = useState('');
+  const [confirmAction, setConfirmAction] = useState(null);
 
-  const renderActionButton = (label, icon, actionFn, isDanger = false) =>
+  useEffect(() => {
+    if (!confirmAction) return;
+    const timer = setTimeout(() => setConfirmAction(null), 4000);
+    return () => clearTimeout(timer);
+  }, [confirmAction]);
+
+  const notify = (msg) => {
+    setLastFeedback(msg);
+    if (onNotify) onNotify(msg);
+  };
+
+  const renderActionButton = (label, icon, onClickFn, isDanger = false) =>
     h(
       'button',
       {
+        type: 'button',
         className: isDanger ? 'x' : '',
-        onClick: () => updateStoreState(actionFn),
+        onClick: onClickFn,
       },
       icon && h(icon, { size: 12 }),
       label
@@ -67,13 +81,14 @@ function DemoControls({ onClose, onToggleFullView } = {}) {
         renderActionButton(
           'Simulate Fare Variance / Tamper',
           Icons.ShieldAlert,
-          (prev) => {
+          () => {
+            setConfirmAction(null);
             const targetVehicle =
-              prev.vehicles.find((v) => v.status === 'On Route') || prev.vehicles[0];
+              state.vehicles.find((v) => v.status === 'On Route') || state.vehicles[0];
+            if (!targetVehicle) return notify('No vehicles available');
             const timestamp = getCurrentTimestamp();
-            if (!targetVehicle) return prev;
 
-            return {
+            updateStoreState((prev) => ({
               ...prev,
               reconciliation: [
                 {
@@ -107,7 +122,8 @@ function DemoControls({ onClose, onToggleFullView } = {}) {
                 },
                 ...prev.alerts,
               ],
-            };
+            }));
+            notify(`Fare variance flagged on ${targetVehicle.unit}`);
           }
         ),
 
@@ -115,38 +131,45 @@ function DemoControls({ onClose, onToggleFullView } = {}) {
         renderActionButton(
           'Trigger Demand Surge',
           Icons.Users,
-          (prev) => ({
-            ...prev,
-            demand: prev.demand.map((d, index) =>
-              index === 1
-                ? { ...d, count: d.count + 20, level: 'High', at: getCurrentTimestamp() }
-                : d
-            ),
-            alerts: [
-              {
-                id: 'a' + getCurrentTimestamp(),
-                type: 'High Demand',
-                msg: 'Critical passenger crowd surge at SM City pickup terminal.',
-                sev: 'High',
-                at: getCurrentTimestamp(),
-                status: 'Open',
-              },
-              ...prev.alerts,
-            ],
-          })
+          () => {
+            setConfirmAction(null);
+            const timestamp = getCurrentTimestamp();
+            updateStoreState((prev) => ({
+              ...prev,
+              demand: prev.demand.map((d, index) =>
+                index === 1
+                  ? { ...d, count: d.count + 20, level: 'High', at: timestamp }
+                  : d
+              ),
+              alerts: [
+                {
+                  id: 'a' + timestamp,
+                  type: 'High Demand',
+                  msg: 'Critical passenger crowd surge at SM City pickup terminal.',
+                  sev: 'High',
+                  at: timestamp,
+                  status: 'Open',
+                },
+                ...prev.alerts,
+              ],
+            }));
+            notify('Demand surge added at SM City (+20)');
+          }
         ),
 
         // Trigger Breakdown
         renderActionButton(
           'Simulate Unit Breakdown',
           Icons.AlertTriangle,
-          (prev) => {
-            const operatingVehicle = prev.vehicles.find(
+          () => {
+            setConfirmAction(null);
+            const operatingVehicle = state.vehicles.find(
               (v) => v.status === 'On Route'
             );
-            if (!operatingVehicle) return prev;
+            if (!operatingVehicle) return notify('No On Route units left to mark Out of Service');
+            const timestamp = getCurrentTimestamp();
 
-            return {
+            updateStoreState((prev) => ({
               ...prev,
               vehicles: prev.vehicles.map((v) =>
                 v.id === operatingVehicle.id
@@ -155,17 +178,18 @@ function DemoControls({ onClose, onToggleFullView } = {}) {
               ),
               alerts: [
                 {
-                  id: 'a' + getCurrentTimestamp(),
+                  id: 'a' + timestamp,
                   type: 'Out of Service',
                   vehicleId: operatingVehicle.id,
                   msg: `${operatingVehicle.unit} reported an unscheduled mechanical breakdown.`,
                   sev: 'High',
-                  at: getCurrentTimestamp(),
+                  at: timestamp,
                   status: 'Open',
                 },
                 ...prev.alerts,
               ],
-            };
+            }));
+            notify(`${operatingVehicle.unit} marked Out of Service`);
           }
         ),
 
@@ -173,34 +197,47 @@ function DemoControls({ onClose, onToggleFullView } = {}) {
         renderActionButton(
           'Inject Heavy Traffic',
           Icons.Clock,
-          (prev) => ({
-            ...prev,
-            traffic: prev.traffic.map((t, index) =>
-              index === 0
-                ? { ...t, level: 'Heavy', at: getCurrentTimestamp(), src: 'Simulated' }
-                : t
-            ),
-          })
+          () => {
+            setConfirmAction(null);
+            const targetRoad =
+              state.traffic.find((t) => t.level !== 'Heavy') || state.traffic[0];
+            if (!targetRoad) return notify('No traffic corridors available');
+            const timestamp = getCurrentTimestamp();
+
+            updateStoreState((prev) => ({
+              ...prev,
+              traffic: prev.traffic.map((t) =>
+                t.id === targetRoad.id
+                  ? { ...t, level: 'Heavy', at: timestamp, src: 'Simulated' }
+                  : t
+              ),
+            }));
+            notify(`Heavy traffic injected on ${targetRoad.road}`);
+          }
         ),
 
         // Limited Seats Capacity
         renderActionButton(
           'Low Seat Capacity',
           Icons.Bus,
-          (prev) => {
-            const operatingVehicle = prev.vehicles.find(
-              (v) => v.status === 'On Route'
-            );
-            if (!operatingVehicle) return prev;
+          () => {
+            setConfirmAction(null);
+            const targetVehicle =
+              state.vehicles.find(
+                (v) => v.status === 'On Route' && (v.avail === null || v.avail > 2)
+              ) || state.vehicles.find((v) => v.status === 'On Route');
+            if (!targetVehicle) return notify('No On Route units available');
+            const nextAvail = targetVehicle.avail === 2 ? 0 : 2;
 
-            return {
+            updateStoreState((prev) => ({
               ...prev,
               vehicles: prev.vehicles.map((v) =>
-                v.id === operatingVehicle.id
-                  ? { ...v, avail: 2, seatSrc: 'Simulated' }
+                v.id === targetVehicle.id
+                  ? { ...v, avail: nextAvail, seatSrc: 'Simulated' }
                   : v
               ),
-            };
+            }));
+            notify(`${targetVehicle.unit} seat capacity set to ${nextAvail}`);
           }
         ),
 
@@ -208,20 +245,25 @@ function DemoControls({ onClose, onToggleFullView } = {}) {
         renderActionButton(
           'PAO Observation',
           Icons.MapPin,
-          (prev) => ({
-            ...prev,
-            obs: [
-              {
-                id: 'o' + getCurrentTimestamp(),
-                type: 'Jeepney Shortage',
-                loc: 'Mandurriao',
-                sev: 'High',
-                desc: 'Severe bottleneck at station, passenger queue exceeding terminal capacity.',
-                at: getCurrentTimestamp(),
-              },
-              ...prev.obs,
-            ],
-          })
+          () => {
+            setConfirmAction(null);
+            const timestamp = getCurrentTimestamp();
+            updateStoreState((prev) => ({
+              ...prev,
+              obs: [
+                {
+                  id: 'o' + timestamp,
+                  type: 'Jeepney Shortage',
+                  loc: 'Mandurriao',
+                  sev: 'High',
+                  desc: 'Severe bottleneck at station, passenger queue exceeding terminal capacity.',
+                  at: timestamp,
+                },
+                ...prev.obs,
+              ],
+            }));
+            notify('PAO observation added (Mandurriao)');
+          }
         )
       )
     ),
@@ -233,57 +275,81 @@ function DemoControls({ onClose, onToggleFullView } = {}) {
       h('span', { className: 'demo-group-label' }, 'System & View'),
       h(
         'div',
-        { className: 'demo-cockpit-pills' },
+        { className: 'demo-cockpit-pills', style: { flex: 1 } },
         renderActionButton(
           state.link ? 'Fleet Feed: Live' : 'Fleet Feed: Delayed',
           Icons.Signal,
-          (prev) => ({ ...prev, link: !prev.link })
+          () => {
+            setConfirmAction(null);
+            const nextLink = !state.link;
+            updateStoreState((prev) => ({ ...prev, link: !prev.link }));
+            notify(nextLink ? 'Fleet feed restored: Live' : 'Fleet feed set to Delayed');
+          }
         ),
         renderActionButton(
           hasDeviceFrames ? 'Device Mockups: On' : 'Device Mockups: Off',
           hasDeviceFrames ? Icons.Smartphone : Icons.Monitor,
-          (prev) => ({ ...prev, phone: !(prev.phone === true) })
+          () => {
+            setConfirmAction(null);
+            const nextPhone = !hasDeviceFrames;
+            updateStoreState((prev) => ({ ...prev, phone: nextPhone }));
+            notify(nextPhone ? 'Device mockups enabled' : 'Device mockups off (Clean view)');
+          }
         ),
         onToggleFullView &&
           h(
             'button',
             {
-              onClick: onToggleFullView,
+              type: 'button',
+              onClick: () => {
+                setConfirmAction(null);
+                onToggleFullView();
+              },
             },
             h(Icons.Monitor, { size: 12 }),
             'Full View (Ctrl+Shift+D)'
           ),
         renderActionButton(
-          'Reset Demo Data',
+          confirmAction === 'reset' ? 'Confirm Reset?' : 'Reset Demo Data',
           Icons.Refresh,
-          (prev) =>
-            confirm('Reset all demo fleet, route, and traffic data?')
-              ? createInitialSeedData()
-              : prev
+          () => {
+            if (confirmAction !== 'reset') {
+              setConfirmAction('reset');
+              notify('Click "Confirm Reset?" again to restore defaults');
+              return;
+            }
+            setConfirmAction(null);
+            StoreActions.reset();
+            notify('Demo data reset to defaults');
+          },
+          confirmAction === 'reset'
         ),
         h(
           'button',
           {
+            type: 'button',
             className: 'x',
             onClick: () => {
-              if (confirm('Clear local browser storage and reinitialize prototype?')) {
-                try {
-                  localStorage.removeItem(STORAGE_KEY);
-                } catch (e) {}
-                storeState = createInitialSeedData();
-                S = storeState;
-                saveStoreState();
-                subscribers.forEach((c) => c());
+              if (confirmAction !== 'clear') {
+                setConfirmAction('clear');
+                notify('Click "Confirm Clear?" again to wipe localStorage');
+                return;
               }
+              setConfirmAction(null);
+              StoreActions.clear();
+              notify('Browser storage cleared & reinitialized');
             },
           },
           h(Icons.Trash, { size: 12 }),
-          'Clear Storage'
+          confirmAction === 'clear' ? 'Confirm Clear?' : 'Clear Storage'
         ),
+        lastFeedback &&
+          h('span', { className: 'demo-feedback', role: 'status' }, lastFeedback),
         onClose &&
           h(
             'button',
             {
+              type: 'button',
               onClick: onClose,
               style: { marginLeft: 'auto' },
             },
@@ -303,16 +369,21 @@ function App() {
   const [showDemo, setShowDemo] = useState(false);
   const [hideChrome, setHideChrome] = useState(false);
   const [shortcutHint, setShortcutHint] = useState('');
+  const hideChromeRef = useRef(hideChrome);
+  hideChromeRef.current = hideChrome;
+
+  const showToast = (msg) => setShortcutHint(msg);
 
   const toggleFullView = () => {
+    const next = !hideChromeRef.current;
+    hideChromeRef.current = next;
     setShowDemo(false);
-    setHideChrome((prev) => {
-      const next = !prev;
-      setShortcutHint(
-        next ? 'Full View Mode — Press Ctrl+Shift+D to show demo tools' : ''
-      );
-      return next;
-    });
+    setHideChrome(next);
+    showToast(
+      next
+        ? 'Full View Mode — Press Ctrl+Shift+D to show demo tools'
+        : 'Demo controls restored'
+    );
   };
 
   useEffect(() => {
@@ -377,6 +448,7 @@ function App() {
               'button',
               {
                 key: modeKey,
+                type: 'button',
                 className: state.mode === modeKey ? 'p' : '',
                 onClick: () =>
                   updateStoreState((prev) => ({ ...prev, mode: modeKey })),
@@ -393,6 +465,7 @@ function App() {
           h(
             'button',
             {
+              type: 'button',
               className: `live-pill ${state.sim ? 'is-live' : 'is-paused'}`,
               onClick: () =>
                 updateStoreState((prev) => ({ ...prev, sim: !prev.sim })),
@@ -406,9 +479,10 @@ function App() {
           h(
             'button',
             {
+              type: 'button',
               className: showDemo ? 'p' : '',
               'aria-expanded': showDemo,
-              onClick: () => setShowDemo(!showDemo),
+              onClick: () => setShowDemo((prev) => !prev),
               style: {
                 borderRadius: 'var(--radius-full)',
                 padding: '6px 12px',
@@ -428,6 +502,7 @@ function App() {
       h(DemoControls, {
         onClose: () => setShowDemo(false),
         onToggleFullView: toggleFullView,
+        onNotify: showToast,
       }),
 
     // Main Workspace Viewport

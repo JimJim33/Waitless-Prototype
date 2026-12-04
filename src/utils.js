@@ -187,6 +187,11 @@ const Icons = {
     { tag: 'polyline', points: '17 8 12 3 7 8' },
     { tag: 'line', x1: 12, y1: 3, x2: 12, y2: 15 },
   ]),
+  Info: createSvgIcon([
+    { tag: 'circle', cx: 12, cy: 12, r: 10 },
+    { tag: 'line', x1: 12, y1: 16, x2: 12, y2: 12 },
+    { tag: 'line', x1: 12, y1: 8, x2: 12.01, y2: 8 },
+  ]),
 };
 
 // Attach to global scope for classic script access

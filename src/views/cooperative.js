@@ -49,7 +49,11 @@ function CoSplit() {
         'div',
         { style: { display: 'flex', alignItems: 'center', gap: 8 } },
         h(Icons.Monitor, { size: 16, color: 'var(--brand-600)' }),
-        h('b', { style: { minWidth: 100, fontSize: 13 } }, 'Screen Layout')
+        h('b', { style: { fontSize: 13 } }, 'Screen Layout'),
+        h(InfoTip, {
+          title: 'Dual Monitor Sync',
+          text: 'Keep fleet tables on your main screen and open #map on a second monitor. Both stay synced.',
+        })
       ),
       h(
         'div',
@@ -87,12 +91,7 @@ function CoSplit() {
         'div',
         { className: 'mu', style: { marginTop: 8, overflowWrap: 'anywhere' } },
         statusMessage
-      ),
-    h(
-      'div',
-      { className: 'mu', style: { marginTop: 6 } },
-      'Dual monitor display: The fleet data table stays on your main screen while the full map displays on a second monitor. Both screens stay in real-time sync.'
-    )
+      )
   );
 }
 
@@ -451,17 +450,25 @@ function FareReconciliationPanel({ onSelectVehicle }) {
 
   return h(
     'div',
-    { className: 'c', style: { overflowX: 'auto' } },
+    { className: 'c' },
     // Header
     h(
       'div',
       { className: 'row', style: { justifyContent: 'space-between', marginBottom: 10 } },
       h(
         'h3',
-        { style: { margin: 0 } },
+        { style: { margin: 0, gap: 6 } },
         h(Icons.ShieldAlert, { size: 16, color: 'var(--brand-600)' }),
-        h('span', null, 'Three-Way Fare Reconciliation'),
-        h('span', { className: 'tag' }, 'AFCS · CASH · HEADCOUNT')
+        h('span', null, 'Fare Reconciliation'),
+        h(InfoTip, {
+          title: 'Three-Way Fare Check',
+          items: [
+            'Compares AFCS Card Taps + PAO Cash vs. Headcount per shift.',
+            'Detects long AFCS reader outages and tap mismatches.',
+            'Flags are neutral signals to review — not proof of misconduct.',
+          ],
+        }),
+        h('span', { className: 'tag' }, '3-WAY CHECK')
       ),
       h(
         'button',
@@ -474,35 +481,27 @@ function FareReconciliationPanel({ onSelectVehicle }) {
           },
         },
         h(Icons.Upload, { size: 12 }),
-        showEntryDrawer ? 'Close Entry Drawer' : '+ Log Shift / Import CSV'
+        showEntryDrawer ? 'Close Drawer' : '+ Log Shift / CSV'
       )
     ),
 
-    // 4-Column Summary Strip
+    // 4-Column Compact Summary Strip
     h(
       'div',
       { className: 'recon-summary' },
       [
-        ['Recorded Collections', `₱${totalRemitted.toLocaleString()}`, 'AFCS + PAO cash remitted'],
-        ['Open Review Flags', flaggedCount, 'Shifts needing audit check'],
-        ['Tamper / Reader Signals', tamperSignalCount, 'AFCS gaps or tap mismatches'],
-        ['Est. Unreconciled Gap', `₱${totalEstimatedGap.toLocaleString()}`, 'Open variance exposure'],
-      ].map(([label, value, sub]) =>
+        ['Collections', `₱${totalRemitted.toLocaleString()}`],
+        ['Open Flags', flaggedCount],
+        ['Reader Signals', tamperSignalCount],
+        ['Est. Gap', `₱${totalEstimatedGap.toLocaleString()}`],
+      ].map(([label, value]) =>
         h(
           'div',
           { key: label, className: 'recon-stat' },
           h('span', { className: 'recon-stat-label' }, label),
-          h('b', { className: 'recon-stat-val' }, value),
-          h('small', { className: 'mu' }, sub)
+          h('b', { className: 'recon-stat-val' }, value)
         )
       )
-    ),
-
-    // Neutral Operational Disclaimer
-    h(
-      'div',
-      { className: 'recon-note' },
-      'Operational Note: Flags indicate statistical variance or AFCS reader gaps for cooperative review — not proof of misconduct.'
     ),
 
     // Collapsible Manual Entry / CSV Import Drawer
@@ -603,11 +602,19 @@ function FareReconciliationPanel({ onSelectVehicle }) {
                 'div',
                 { className: 'row', style: { marginTop: 10, justifyContent: 'space-between' } },
                 h(
-                  'span',
-                  { className: 'mu' },
-                  manualPreviewEval.reasons.length
-                    ? manualPreviewEval.reasons.join(' · ')
-                    : 'All three sources align within normal thresholds.'
+                  'div',
+                  { className: 'row', style: { gap: 6 } },
+                  h(Badge, { c: manualPreviewEval.col }, manualPreviewEval.label),
+                  h(
+                    'span',
+                    { className: 'mu' },
+                    `${manualPreviewEval.passengerVariance >= 0 ? '+' : ''}${manualPreviewEval.passengerVariance} pax · Est. ₱${manualPreviewEval.estimatedGapPhp}`
+                  ),
+                  manualPreviewEval.reasons.length > 0 &&
+                    h(InfoTip, {
+                      title: 'Preview Signals',
+                      items: manualPreviewEval.reasons,
+                    })
                 ),
                 h('button', { type: 'submit', className: 'p' }, 'Save Shift Tally')
               )
@@ -697,193 +704,200 @@ function FareReconciliationPanel({ onSelectVehicle }) {
 
     // Reconciliation Table
     h(
-      'table',
-      null,
+      'div',
+      { className: 'recon-table-wrap' },
       h(
-        'thead',
+        'table',
         null,
         h(
-          'tr',
+          'thead',
           null,
-          [
-            'Unit & Shift',
-            'AFCS Card',
-            'PAO Cash Tally',
-            'Headcount (3rd Source)',
-            'Variance & Signals',
-            'Review & Actions',
-          ].map((colHeader) => h('th', { key: colHeader }, colHeader))
-        )
-      ),
-      h(
-        'tbody',
-        null,
-        filteredRecords.length
-          ? filteredRecords.map(({ rec, eval: ev }) => {
-              const route = getRouteById(state, rec.routeId);
-              const isCleared = rec.status === 'Cleared';
-              return h(
-                'tr',
-                { key: rec.id },
-                // Unit & Shift
-                h(
-                  'td',
-                  null,
+          h(
+            'tr',
+            null,
+            ['Unit', 'Card', 'Cash', 'Headcount', 'Status', 'Actions'].map((colHeader) =>
+              h('th', { key: colHeader }, colHeader)
+            )
+          )
+        ),
+        h(
+          'tbody',
+          null,
+          filteredRecords.length
+            ? filteredRecords.map(({ rec, eval: ev }) => {
+                const route = getRouteById(state, rec.routeId);
+                const isCleared = rec.status === 'Cleared';
+                return h(
+                  'tr',
+                  { key: rec.id },
+                  // Unit & Shift
                   h(
-                    'a',
-                    {
-                      href: '#',
-                      style: { fontWeight: 700, color: 'var(--brand-700)' },
-                      onClick: (e) => {
-                        e.preventDefault();
-                        if (onSelectVehicle && rec.vehicleId) {
-                          onSelectVehicle(rec.vehicleId);
-                        }
+                    'td',
+                    null,
+                    h(
+                      'a',
+                      {
+                        href: '#',
+                        style: { fontWeight: 700, color: 'var(--brand-700)' },
+                        onClick: (e) => {
+                          e.preventDefault();
+                          if (onSelectVehicle && rec.vehicleId) {
+                            onSelectVehicle(rec.vehicleId);
+                          }
+                        },
                       },
-                    },
-                    rec.unit
-                  ),
-                  h(
-                    'div',
-                    { className: 'mu', style: { fontSize: 11 } },
-                    `${route ? route.name : 'Route'} · ${rec.shift}`
-                  ),
-                  h(
-                    'div',
-                    { className: 'mu', style: { fontSize: 10.5 } },
-                    `${rec.source} · ${formatTimeAgo(rec.at)}`
-                  )
-                ),
-
-                // AFCS Card
-                h(
-                  'td',
-                  null,
-                  h('b', null, `${rec.afcsCardTaps} taps`),
-                  h('div', { className: 'mu', style: { fontSize: 11 } }, `₱${rec.afcsRevenue}`),
-                  rec.afcsOfflineMins > 0 &&
+                      rec.unit
+                    ),
                     h(
                       'div',
-                      { style: { marginTop: 3 } },
+                      { className: 'mu', style: { fontSize: 11 } },
+                      `${route ? route.name : 'Route'} · ${rec.shift}`
+                    ),
+                    h(
+                      'div',
+                      { className: 'mu', style: { fontSize: 10.5 } },
+                      `${rec.source} · ${formatTimeAgo(rec.at)}`
+                    )
+                  ),
+
+                  // AFCS Card
+                  h(
+                    'td',
+                    null,
+                    h('b', null, `${rec.afcsCardTaps} taps`),
+                    h('div', { className: 'mu', style: { fontSize: 11 } }, `₱${rec.afcsRevenue}`),
+                    rec.afcsOfflineMins > 0 &&
+                      h(
+                        'div',
+                        { style: { marginTop: 3 } },
+                        h(
+                          Badge,
+                          { c: rec.afcsOfflineMins >= RECONCILIATION_RULES.afcsOfflineFlagMin ? 'er' : 'wa' },
+                          `Offline ${rec.afcsOfflineMins}m`
+                        )
+                      )
+                  ),
+
+                  // PAO Cash Tally
+                  h(
+                    'td',
+                    null,
+                    h('b', null, `${rec.cashPassengers} pax`),
+                    h(
+                      'div',
+                      { className: 'mu', style: { fontSize: 11 } },
+                      `₱${rec.cashRemitted} / ₱${ev.expectedCash}`
+                    )
+                  ),
+
+                  // Headcount (3rd Source)
+                  h(
+                    'td',
+                    null,
+                    h('b', null, `${rec.passengerCount} pax`),
+                    h(
+                      'div',
+                      { className: 'mu', style: { fontSize: 11 } },
+                      `${rec.studentCheckIns} student taps`
+                    )
+                  ),
+
+                  // Status & On-Demand InfoTip
+                  h(
+                    'td',
+                    null,
+                    h(
+                      'div',
+                      { className: 'row', style: { gap: 4, flexWrap: 'wrap' } },
+                      h(Badge, { c: isCleared ? 'ok' : ev.col }, isCleared ? 'Cleared' : ev.label),
+                      ev.hasTamperSignal &&
+                        !isCleared &&
+                        h(Badge, { c: 'er', icon: Icons.ShieldAlert }, 'Tamper'),
+                      ev.reasons.length > 0 &&
+                        h(InfoTip, {
+                          title: `${rec.unit} Signals`,
+                          items: ev.reasons,
+                          align: 'right',
+                        })
+                    ),
+                    h(
+                      'div',
+                      { className: 'mu', style: { fontSize: 11, marginTop: 4 } },
+                      `${ev.passengerVariance >= 0 ? '+' : ''}${ev.passengerVariance} pax · ₱${ev.estimatedGapPhp} gap`
+                    )
+                  ),
+
+                  // Review & Actions
+                  h(
+                    'td',
+                    null,
+                    h(
+                      'div',
+                      { style: { marginBottom: 4 } },
                       h(
                         Badge,
-                        { c: rec.afcsOfflineMins >= RECONCILIATION_RULES.afcsOfflineFlagMin ? 'er' : 'wa' },
-                        `AFCS offline ${rec.afcsOfflineMins}m`
+                        { c: isCleared ? 'ok' : rec.status === 'Under Review' ? 'pr' : 'gr' },
+                        rec.status
                       )
-                    )
-                ),
-
-                // PAO Cash Tally
-                h(
-                  'td',
-                  null,
-                  h('b', null, `${rec.cashPassengers} pax`),
-                  h(
-                    'div',
-                    { className: 'mu', style: { fontSize: 11 } },
-                    `₱${rec.cashRemitted} / ₱${ev.expectedCash} exp.`
-                  )
-                ),
-
-                // Headcount (3rd Source)
-                h(
-                  'td',
-                  null,
-                  h('b', null, `${rec.passengerCount} pax`),
-                  h(
-                    'div',
-                    { className: 'mu', style: { fontSize: 11 } },
-                    `${rec.studentCheckIns} student check-ins`
-                  )
-                ),
-
-                // Variance & Signals
-                h(
-                  'td',
-                  null,
-                  h(
-                    'div',
-                    { className: 'row', style: { gap: 4, flexWrap: 'wrap' } },
-                    h(Badge, { c: isCleared ? 'ok' : ev.col }, isCleared ? 'Cleared' : ev.label),
-                    ev.hasTamperSignal &&
-                      !isCleared &&
-                      h(Badge, { c: 'er', icon: Icons.ShieldAlert }, 'Tamper Signal')
-                  ),
-                  h(
-                    'div',
-                    { className: 'mu', style: { fontSize: 11, marginTop: 4 } },
-                    `Gap: ${ev.passengerVariance >= 0 ? '+' : ''}${ev.passengerVariance} pax · Est. ₱${ev.estimatedGapPhp}`
-                  ),
-                  ev.reasons.length > 0 &&
+                    ),
                     h(
-                      'ul',
-                      { className: 'recon-reasons' },
-                      ev.reasons.map((reason, idx) => h('li', { key: idx }, reason))
+                      'div',
+                      { className: 'row', style: { gap: 4 } },
+                      rec.status !== 'Under Review' &&
+                        !isCleared &&
+                        h(
+                          'button',
+                          {
+                            style: { padding: '3px 7px', fontSize: 11 },
+                            onClick: () => updateRecordStatus(rec.id, 'Under Review'),
+                          },
+                          'Review'
+                        ),
+                      !isCleared &&
+                        h(
+                          'button',
+                          {
+                            style: { padding: '3px 7px', fontSize: 11 },
+                            onClick: () => updateRecordStatus(rec.id, 'Cleared'),
+                          },
+                          'Clear'
+                        ),
+                      ev.severity === 'Flagged' &&
+                        !isCleared &&
+                        h(
+                          'button',
+                          {
+                            style: {
+                              padding: '3px 7px',
+                              fontSize: 11,
+                              color: 'var(--er-tx)',
+                              background: 'var(--er-bg)',
+                              border: '1px solid var(--er-border)',
+                            },
+                            onClick: () => {
+                              updateStoreState((prev) => ({
+                                ...prev,
+                                alerts: [createNeutralVarianceAlert(rec, ev), ...prev.alerts],
+                              }));
+                              updateRecordStatus(rec.id, 'Under Review');
+                            },
+                          },
+                          'Alert'
+                        )
                     )
-                ),
-
-                // Review & Actions
+                  )
+                );
+              })
+            : h(
+                'tr',
+                null,
                 h(
                   'td',
-                  null,
-                  h('div', { style: { marginBottom: 4 } }, h(Badge, { c: isCleared ? 'ok' : rec.status === 'Under Review' ? 'pr' : 'gr' }, rec.status)),
-                  h(
-                    'div',
-                    { className: 'row', style: { gap: 4 } },
-                    rec.status !== 'Under Review' &&
-                      !isCleared &&
-                      h(
-                        'button',
-                        {
-                          style: { padding: '3px 7px', fontSize: 11 },
-                          onClick: () => updateRecordStatus(rec.id, 'Under Review'),
-                        },
-                        'Under Review'
-                      ),
-                    !isCleared &&
-                      h(
-                        'button',
-                        {
-                          style: { padding: '3px 7px', fontSize: 11 },
-                          onClick: () => updateRecordStatus(rec.id, 'Cleared'),
-                        },
-                        'Clear'
-                      ),
-                    ev.severity === 'Flagged' &&
-                      !isCleared &&
-                      h(
-                        'button',
-                        {
-                          style: {
-                            padding: '3px 7px',
-                            fontSize: 11,
-                            color: 'var(--er-tx)',
-                            background: 'var(--er-bg)',
-                            border: '1px solid var(--er-border)',
-                          },
-                          onClick: () => {
-                            updateStoreState((prev) => ({
-                              ...prev,
-                              alerts: [createNeutralVarianceAlert(rec, ev), ...prev.alerts],
-                            }));
-                            updateRecordStatus(rec.id, 'Under Review');
-                          },
-                        },
-                        'Escalate Alert'
-                      )
-                  )
+                  { colSpan: 6, className: 'mu', style: { textAlign: 'center', padding: 14 } },
+                  'No reconciliation records match the selected filter.'
                 )
-              );
-            })
-          : h(
-              'tr',
-              null,
-              h(
-                'td',
-                { colSpan: 6, className: 'mu', style: { textAlign: 'center', padding: 14 } },
-                'No reconciliation records match the selected filter.'
               )
-            )
+        )
       )
     )
   );
@@ -1009,6 +1023,7 @@ function Coop() {
       tone: 'alert',
     },
     { id: 'settings', label: 'Settings & Reports', badge: null },
+    { id: 'info', label: 'Guide', icon: Icons.Info, badge: null },
   ];
 
   return h(
@@ -1054,6 +1069,7 @@ function Coop() {
             className: activeSection === tab.id ? 'p' : '',
             onClick: () => setActiveSection(tab.id),
           },
+          tab.icon && h(tab.icon, { size: 13 }),
           tab.label,
           tab.badge != null &&
             h(
@@ -1268,7 +1284,15 @@ function Coop() {
               h(
                 'h3',
                 null,
-                h('span', null, 'Passenger Demand Hotspots'),
+                h(
+                  'span',
+                  { className: 'row', style: { gap: 6 } },
+                  'Demand Hotspots',
+                  h(InfoTip, {
+                    title: 'Dispatch Advisories',
+                    text: 'High-demand stops show active units on route and idle units at terminal.',
+                  })
+                ),
                 h('span', { className: 'tag' }, `${state.demand.length} Stops`)
               ),
               h(
@@ -1297,34 +1321,25 @@ function Coop() {
               highDemandHotspots.length > 0 &&
                 h(
                   'div',
-                  {
-                    className: 'mu',
-                    style: {
-                      marginTop: 8,
-                      padding: '8px 10px',
-                      background: 'var(--wa-bg)',
-                      color: 'var(--wa-tx)',
-                      borderRadius: 'var(--radius-sm)',
-                      border: '1px solid var(--wa-border)',
-                      fontWeight: 600,
-                    },
-                  },
-                  highDemandHotspots
-                    .map((hotspot) => {
-                      const activeUnits = state.vehicles.filter(
-                        (v) =>
-                          v.routeId === hotspot.routeId &&
-                          v.status === 'On Route' &&
-                          !getVehicleStatusInfo(v).stale
-                      ).length;
-                      const terminalUnits = state.vehicles.filter(
-                        (v) =>
-                          v.routeId === hotspot.routeId && v.status === 'At Terminal'
-                      ).length;
+                  { className: 'guide-pills', style: { marginTop: 8 } },
+                  highDemandHotspots.map((hotspot) => {
+                    const activeUnits = state.vehicles.filter(
+                      (v) =>
+                        v.routeId === hotspot.routeId &&
+                        v.status === 'On Route' &&
+                        !getVehicleStatusInfo(v).stale
+                    ).length;
+                    const terminalUnits = state.vehicles.filter(
+                      (v) =>
+                        v.routeId === hotspot.routeId && v.status === 'At Terminal'
+                    ).length;
 
-                      return `Dispatch advisory (${hotspot.loc}): ${activeUnits} on route, ${terminalUnits} at terminal.`;
-                    })
-                    .join(' ')
+                    return h(
+                      Badge,
+                      { key: hotspot.id, c: 'wa' },
+                      `${hotspot.loc} · ${activeUnits} active, ${terminalUnits} idle`
+                    );
+                  })
                 )
             )
           )
@@ -1772,6 +1787,72 @@ function Coop() {
             : h('div', { className: 'mu' }, 'No field observations reported yet.')
         ),
         h(CoSplit)
+      ),
+
+    // Tab 5: Guide (On-Demand System Reference)
+    activeSection === 'info' &&
+      h(
+        'div',
+        { className: 'coop-two-col' },
+        h(
+          'div',
+          { className: 'c' },
+          h(
+            'h3',
+            null,
+            h('span', null, 'Three-Way Fare Check'),
+            h('span', { className: 'tag' }, 'HOW IT WORKS')
+          ),
+          h(
+            'div',
+            { className: 'mu', style: { marginBottom: 10, color: 'var(--tx-secondary)' } },
+            'Cross-checks AFCS Card Taps + PAO Cash Tally against an independent Passenger / Student Headcount per shift.'
+          ),
+          h(
+            'div',
+            { className: 'guide-pills' },
+            h(Badge, { c: 'pr' }, '1. AFCS Card Taps'),
+            h(Badge, { c: 'pr' }, '2. PAO Cash Tally'),
+            h(Badge, { c: 'pr' }, '3. Headcount'),
+            h(Badge, { c: 'wa' }, 'Pax Warn: ≥8%'),
+            h(Badge, { c: 'er' }, 'Pax Flag: ≥15% or 10+'),
+            h(Badge, { c: 'wa' }, 'Cash Warn: ≥10%'),
+            h(Badge, { c: 'er' }, 'Cash Flag: ≥18%'),
+            h(Badge, { c: 'er' }, 'AFCS Offline: ≥20m')
+          )
+        ),
+        h(
+          'div',
+          { className: 'c' },
+          h(
+            'h3',
+            null,
+            h('span', null, 'Neutral Review Policy'),
+            h('span', { className: 'tag' }, 'FAIR AUDIT')
+          ),
+          h(
+            'div',
+            { className: 'mu', style: { color: 'var(--tx-secondary)', lineHeight: 1.55 } },
+            'Flags act like a check-engine light for managers—highlighting unusual gaps or reader downtime for a quick operational check, never proving misconduct.'
+          )
+        ),
+        h(
+          'div',
+          { className: 'c' },
+          h(
+            'h3',
+            null,
+            h('span', null, 'Shortcuts & Demo Tools'),
+            h('span', { className: 'tag' }, 'PROTOTYPE')
+          ),
+          h(
+            'div',
+            { style: { display: 'grid', gap: 6 }, className: 'mu' },
+            h('div', null, h('b', { style: { color: 'var(--tx-primary)' } }, 'Ctrl + Shift + D: '), 'Hide top prototype bar for full-screen / DevTools testing.'),
+            h('div', null, h('b', { style: { color: 'var(--tx-primary)' } }, 'Demo Controls: '), 'Trigger live fare variance, breakdowns, or demand surges.'),
+            h('div', null, h('b', { style: { color: 'var(--tx-primary)' } }, '#map: '), 'Open second-screen live fleet map in another tab.')
+          )
+        )
       )
   );
 }
